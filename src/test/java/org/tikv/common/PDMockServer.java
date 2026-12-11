@@ -192,9 +192,9 @@ public class PDMockServer extends PDGrpc.PDImplBase {
 
   public void start(long clusterId, int port) throws IOException {
     this.clusterId = clusterId;
-    this.port = port;
     server =
         ServerBuilder.forPort(port).addService(new HealCheck()).addService(this).build().start();
+    this.port = server.getPort();
 
     Runtime.getRuntime().addShutdownHook(new Thread(PDMockServer.this::stop));
   }

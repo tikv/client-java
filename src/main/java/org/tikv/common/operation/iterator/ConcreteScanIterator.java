@@ -37,6 +37,7 @@ import org.tikv.kvproto.Kvrpcpb;
 
 public class ConcreteScanIterator extends ScanIterator {
   private final long version;
+  private final ByteString scanEndKey;
   private final Logger logger = LoggerFactory.getLogger(ConcreteScanIterator.class);
 
   public ConcreteScanIterator(
@@ -68,6 +69,7 @@ public class ConcreteScanIterator extends ScanIterator {
       int limit) {
     super(conf, builder, startKey, endKey, limit, false);
     this.version = version;
+    this.scanEndKey = conf.getApiVersion().isV1() ? endKey : ByteString.EMPTY;
   }
 
   @Override
@@ -76,7 +78,7 @@ public class ConcreteScanIterator extends ScanIterator {
     try (RegionStoreClient client = builder.build(startKey)) {
       client.setTimeout(conf.getScanTimeout());
       BackOffer backOffer = ConcreteBackOffer.newScannerNextMaxBackOff();
-      currentCache = client.scan(backOffer, startKey, version);
+      currentCache = client.scan(backOffer, startKey, scanEndKey, version, keyOnly);
       // If we get region before scan, we will use region from cache which
       // may have wrong end key. This may miss some regions that split from old region.
       // Client will get the newest region during scan. So we need to
@@ -107,7 +109,7 @@ public class ConcreteScanIterator extends ScanIterator {
     // continue when cache is empty but not null
     do {
       current = getCurrent();
-      if (isCacheDrained() && cacheLoadFails()) {
+      if (isCacheDrained() && (reachedScanEnd() || cacheLoadFails())) {
         endOfScan = true;
         return false;
       }
@@ -130,6 +132,12 @@ public class ConcreteScanIterator extends ScanIterator {
     }
 
     return current;
+  }
+
+  private boolean reachedScanEnd() {
+    return startKey != null
+        && !scanEndKey.isEmpty()
+        && ByteString.unsignedLexicographicalComparator().compare(startKey, scanEndKey) >= 0;
   }
 
   /**
