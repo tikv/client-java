@@ -62,6 +62,7 @@ public class KVMockServer extends TikvGrpc.TikvImplBase {
   private int port;
   private Server server;
   private TiRegion region;
+  private volatile Kvrpcpb.ScanRequest lastScanRequest;
   private State state = State.Normal;
   private final TreeMap<Key, ByteString> dataMap = new TreeMap<>();
   private final Map<Key, Supplier<Errorpb.Error.Builder>> regionErrMap = new HashMap<>();
@@ -96,6 +97,10 @@ public class KVMockServer extends TikvGrpc.TikvImplBase {
 
   public int getPort() {
     return port;
+  }
+
+  public Kvrpcpb.ScanRequest getLastScanRequest() {
+    return lastScanRequest;
   }
 
   public void setRegion(TiRegion region) {
@@ -340,6 +345,7 @@ public class KVMockServer extends TikvGrpc.TikvImplBase {
   public void kvScan(
       org.tikv.kvproto.Kvrpcpb.ScanRequest request,
       io.grpc.stub.StreamObserver<org.tikv.kvproto.Kvrpcpb.ScanResponse> responseObserver) {
+    lastScanRequest = request;
     try {
       if (request.getVersion() == 0) {
         throw new Exception();
@@ -362,9 +368,13 @@ public class KVMockServer extends TikvGrpc.TikvImplBase {
         }
       } else {
         SortedMap<Key, ByteString> kvs = dataMap.tailMap(key);
+        if (!request.getEndKey().isEmpty()) {
+          kvs = kvs.headMap(toRawKey(request.getEndKey()));
+        }
         builder.addAllPairs(
             kvs.entrySet()
                 .stream()
+                .limit(request.getLimit())
                 .map(
                     kv -> {
                       Kvrpcpb.KvPair.Builder kvBuilder =
@@ -586,12 +596,12 @@ public class KVMockServer extends TikvGrpc.TikvImplBase {
   }
 
   public void start(TiRegion region, int port) throws IOException {
-    this.port = port;
     this.region = region;
 
     logger.info("start mock server on port: " + port);
     server =
         ServerBuilder.forPort(port).addService(new HealCheck()).addService(this).build().start();
+    this.port = server.getPort();
     Runtime.getRuntime().addShutdownHook(new Thread(KVMockServer.this::stop));
   }
 

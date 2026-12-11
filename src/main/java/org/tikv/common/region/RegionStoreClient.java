@@ -337,6 +337,15 @@ public class RegionStoreClient extends AbstractRegionStoreClient {
 
   public List<KvPair> scan(
       BackOffer backOffer, ByteString startKey, long version, boolean keyOnly) {
+    return scan(backOffer, startKey, ByteString.EMPTY, version, keyOnly);
+  }
+
+  /**
+   * Scans the current Region, using the smaller of the exclusive scan end and the Region end when
+   * the caller supplies a bound.
+   */
+  public List<KvPair> scan(
+      BackOffer backOffer, ByteString startKey, ByteString endKey, long version, boolean keyOnly) {
     boolean forWrite = false;
     while (true) {
       Supplier<ScanRequest> request =
@@ -346,6 +355,7 @@ public class RegionStoreClient extends AbstractRegionStoreClient {
                       makeContext(
                           getResolvedLocks(version), this.storeType, backOffer.getSlowLog()))
                   .setStartKey(codec.encodeKey(startKey))
+                  .setEndKey(encodeScanEndKey(endKey))
                   .setVersion(version)
                   .setKeyOnly(keyOnly)
                   .setLimit(getConf().getScanBatchSize())
@@ -370,6 +380,19 @@ public class RegionStoreClient extends AbstractRegionStoreClient {
         return resp.getPairsList();
       }
     }
+  }
+
+  private ByteString encodeScanEndKey(ByteString endKey) {
+    if (endKey.isEmpty()) {
+      return endKey;
+    }
+
+    ByteString regionEndKey = region.getEndKey();
+    if (!regionEndKey.isEmpty()
+        && ByteString.unsignedLexicographicalComparator().compare(regionEndKey, endKey) < 0) {
+      return codec.encodeKey(regionEndKey);
+    }
+    return codec.encodeKey(endKey);
   }
 
   private boolean handleScanResponse(
