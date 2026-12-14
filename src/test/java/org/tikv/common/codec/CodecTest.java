@@ -22,6 +22,9 @@ import static org.tikv.common.codec.Codec.*;
 
 import org.junit.Test;
 import org.tikv.common.codec.Codec.*;
+import org.tikv.common.meta.TiColumnInfo.InternalTypeHolder;
+import org.tikv.common.types.DataTypeFactory;
+import org.tikv.common.types.MySQLType;
 
 public class CodecTest {
   @Test
@@ -215,5 +218,20 @@ public class CodecTest {
     CodecDataInput cdi = new CodecDataInput(data);
     // byte[] result = BytesCodec.readBytes(cdi, false);
 
+  }
+
+  @Test
+  public void rowV2BinaryStringKeepsBytesTest() {
+    byte[] data = new byte[] {(byte) 0xFF};
+    for (MySQLType type :
+        new MySQLType[] {MySQLType.TypeString, MySQLType.TypeVarString, MySQLType.TypeVarchar}) {
+      InternalTypeHolder binary =
+          new InternalTypeHolder(type.getTypeCode(), 0, 1, 0, "binary", "binary", null);
+      assertArrayEquals(data, (byte[]) RowDecoderV2.decodeCol(data, DataTypeFactory.of(binary)));
+
+      InternalTypeHolder text =
+          new InternalTypeHolder(type.getTypeCode(), 0, 1, 0, "utf8mb4", "utf8mb4_bin", null);
+      assertEquals("a", RowDecoderV2.decodeCol(new byte[] {'a'}, DataTypeFactory.of(text)));
+    }
   }
 }
