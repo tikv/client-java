@@ -30,6 +30,7 @@ import org.tikv.common.codec.Codec.DecimalCodec;
 import org.tikv.common.codec.Codec.EnumCodec;
 import org.tikv.common.codec.Codec.SetCodec;
 import org.tikv.common.exception.CodecException;
+import org.tikv.common.types.Charset;
 import org.tikv.common.types.Converter;
 import org.tikv.common.types.DataType;
 import org.tikv.common.util.JsonUtils;
@@ -54,6 +55,10 @@ public class RowDecoderV2 {
       case TypeString:
       case TypeVarString:
       case TypeVarchar:
+        // BINARY and VARBINARY share these types: keep their bytes, as the V1 path does
+        if (Charset.CharsetBin.equals(tp.getCharset())) {
+          return colData;
+        }
         return new String(colData, StandardCharsets.UTF_8);
       case TypeBlob:
       case TypeTinyBlob:
